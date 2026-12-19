@@ -11,4 +11,8 @@ Next.js 16 (App Router, Turbopack) SaaS built for the **Meterline take-home assi
 ## Quick Start
 ```bash
 npm install
+<<<<<<< Updated upstream
 npm run dev
+=======
+npm run dev
+>>>>>>> Stashed changes

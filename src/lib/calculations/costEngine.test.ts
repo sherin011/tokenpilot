@@ -1,4 +1,4 @@
-﻿import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { analyzePortfolio, type WorkloadInput } from "./costEngine";
 
 describe("costEngine — analyzePortfolio", () => {
@@ -103,5 +103,40 @@ describe("costEngine — analyzePortfolio", () => {
 
     expect(result.totalCommitted20MonthlyCost).toBeLessThan(result.totalCurrentMonthlyCost);
     expect(result.totalCommitted20AnnualSavings).toBeGreaterThan(0);
+  });
+
+  it("applies optimization levers sequentially without double-counting savings", () => {
+    const workloads: WorkloadInput[] = [
+      {
+        id: "wl-no-double",
+        label: "High-Volume Triage",
+        modelId: "gpt-4o",
+        requestsPerMonth: 200_000,
+        avgInputTokens: 3000,
+        avgOutputTokens: 400,
+        taskType: "classification",
+        qualityReq: "cheapest",
+        latencyReq: "batch_ok",
+        repeatedPrefixShare: 80,
+        batchableShare: 80,
+      },
+    ];
+
+    const result = analyzePortfolio(workloads);
+    const {
+      downgradeSavings,
+      cachingSavings,
+      batchSavings,
+      routingSavings,
+    } = result.leverTotals;
+
+    const sumOfLevers =
+      downgradeSavings + cachingSavings + batchSavings + routingSavings;
+    const actualReduction =
+      result.totalCurrentMonthlyCost - result.totalOptimizedMonthlyCost;
+
+    expect(sumOfLevers).toBeLessThanOrEqual(result.totalCurrentMonthlyCost);
+    expect(sumOfLevers).toBeCloseTo(actualReduction, 2);
+    expect(result.totalOptimizedMonthlyCost).toBeGreaterThanOrEqual(0);
   });
 });

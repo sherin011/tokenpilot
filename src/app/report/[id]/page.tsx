@@ -87,8 +87,8 @@ export default function ShareableReportPage() {
       if (savedMapRaw) {
         const savedMap = JSON.parse(savedMapRaw) as Record<string, SavedReportRecord>;
         if (savedMap[reportId]?.portfolio) {
-          setReport(savedMap[reportId]);
-          setLoaded(true);
+          const cachedReport = savedMap[reportId];
+          queueMicrotask(() => { setReport(cachedReport); setLoaded(true); });
           return;
         }
       }

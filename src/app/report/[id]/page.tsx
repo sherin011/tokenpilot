@@ -34,7 +34,10 @@ interface SavedReportRecord {
 
 function normalizeWorkloads(raw: unknown[]): WorkloadInput[] {
   return raw.map((item, idx) => {
-    const w = (item && typeof item === "object" ? item : {}) as Partial<WorkloadLine & WorkloadInput>;
+    const w =
+      item && typeof item === "object"
+        ? (item as Partial<WorkloadLine & WorkloadInput>)
+        : {};
     const resolvedModelId =
       typeof w.modelId === "string" && getModelById(w.modelId)
         ? w.modelId
@@ -42,7 +45,10 @@ function normalizeWorkloads(raw: unknown[]): WorkloadInput[] {
 
     return {
       id: typeof w.id === "string" && w.id ? w.id : `wl-${idx + 1}`,
-      label: typeof w.label === "string" && w.label.trim() ? w.label : `Workload ${idx + 1}`,
+      label:
+        typeof w.label === "string" && w.label.trim()
+          ? w.label
+          : `Workload ${idx + 1}`,
       modelId: resolvedModelId,
       requestsPerMonth: Math.max(1, Number(w.requestsPerMonth) || 0),
       avgInputTokens: Math.max(1, Number(w.avgInputTokens) || 0),
@@ -50,8 +56,14 @@ function normalizeWorkloads(raw: unknown[]): WorkloadInput[] {
       taskType: w.taskType ?? "chat",
       qualityReq: w.qualityReq ?? "good_enough",
       latencyReq: w.latencyReq ?? "realtime",
-      repeatedPrefixShare: Math.min(95, Math.max(0, Number(w.repeatedPrefixShare) || 0)),
-      batchableShare: Math.min(100, Math.max(0, Number(w.batchableShare) || 0)),
+      repeatedPrefixShare: Math.min(
+        95,
+        Math.max(0, Number(w.repeatedPrefixShare) || 0)
+      ),
+      batchableShare: Math.min(
+        100,
+        Math.max(0, Number(w.batchableShare) || 0)
+      ),
     };
   });
 }
@@ -75,43 +87,61 @@ function formatExactUsd(amount: number): string {
 
 export default function ShareableReportPage() {
   const params = useParams<{ id: string }>();
-  const reportId = typeof params?.id === "string" && params.id ? params.id : "live";
+  const reportId =
+    typeof params?.id === "string" && params.id ? params.id : "live";
 
   const [report, setReport] = useState<SavedReportRecord | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
-    try {
-      const savedMapRaw = localStorage.getItem(SHARED_REPORTS_KEY);
-      if (savedMapRaw) {
-        const savedMap = JSON.parse(savedMapRaw) as Record<string, SavedReportRecord>;
-        if (savedMap[reportId]?.portfolio) {
-          const cachedReport = savedMap[reportId];
-          queueMicrotask(() => { setReport(cachedReport); setLoaded(true); });
-          return;
+    let active = true;
+
+    const hydrate = () => {
+      let nextReport: SavedReportRecord | null = null;
+
+      try {
+        const savedMapRaw = localStorage.getItem(SHARED_REPORTS_KEY);
+        if (savedMapRaw) {
+          const savedMap = JSON.parse(savedMapRaw) as Record<
+            string,
+            SavedReportRecord
+          >;
+          if (savedMap[reportId]?.portfolio) {
+            nextReport = savedMap[reportId];
+          }
         }
+
+        if (!nextReport) {
+          // Fallback: if someone opens /report/[id] in the same browser with active workloads
+          const rawWorkloads = localStorage.getItem(WORKLOAD_STORAGE_KEY);
+          if (rawWorkloads) {
+            const parsed = JSON.parse(rawWorkloads) as unknown;
+            if (Array.isArray(parsed) && parsed.length > 0) {
+              const normalized = normalizeWorkloads(parsed);
+              nextReport = {
+                id: reportId,
+                createdAt: new Date().toISOString(),
+                workloads: normalized,
+                portfolio: analyzePortfolio(normalized),
+              };
+            }
+          }
+        }
+      } catch {
+        // Ignore corrupt localStorage
       }
 
-      // Fallback: if someone opens /report/[id] in the same browser with active workloads
-      const rawWorkloads = localStorage.getItem(WORKLOAD_STORAGE_KEY);
-      if (rawWorkloads) {
-        const parsed = JSON.parse(rawWorkloads) as unknown;
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          const normalized = normalizeWorkloads(parsed);
-          setReport({
-            id: reportId,
-            createdAt: new Date().toISOString(),
-            workloads: normalized,
-            portfolio: analyzePortfolio(normalized),
-          });
-        }
-      }
-    } catch {
-      // Ignore corrupt localStorage
-    } finally {
+      if (!active) return;
+      setReport(nextReport);
       setLoaded(true);
-    }
+    };
+
+    const timerId = window.setTimeout(hydrate, 0);
+    return () => {
+      active = false;
+      window.clearTimeout(timerId);
+    };
   }, [reportId]);
 
   function handleCopyLink() {
@@ -141,8 +171,8 @@ export default function ShareableReportPage() {
           <AlertCircle className="mx-auto h-9 w-9 text-cyan-400" />
           <h1 className="mt-4 text-xl font-bold text-white">Report Not Found</h1>
           <p className="mt-2 text-sm text-slate-400">
-            This report link does not exist in this browser yet. Run a new workload analysis to
-            generate a fresh shareable report.
+            This report link does not exist in this browser yet. Run a new
+            workload analysis to generate a fresh shareable report.
           </p>
           <Link
             href="/analyze"
@@ -157,6 +187,10 @@ export default function ShareableReportPage() {
   }
 
   const { portfolio } = report;
+  const monthlySavings = Math.max(
+    0,
+    portfolio.totalCurrentMonthlyCost - portfolio.totalOptimizedMonthlyCost
+  );
   const formattedDate = new Date(report.createdAt).toLocaleDateString("en-US", {
     year: "numeric",
     month: "long",
@@ -169,7 +203,9 @@ export default function ShareableReportPage() {
           4,
           Math.min(
             100,
-            (portfolio.totalOptimizedMonthlyCost / portfolio.totalCurrentMonthlyCost) * 100
+            (portfolio.totalOptimizedMonthlyCost /
+              portfolio.totalCurrentMonthlyCost) *
+              100
           )
         )
       : 0;
@@ -179,7 +215,10 @@ export default function ShareableReportPage() {
       {/* Top Action Bar (hidden when printing PDF) */}
       <header className="sticky top-0 z-30 border-b border-white/[0.08] bg-[#060913]/90 backdrop-blur-md print:hidden">
         <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
-          <Link href="/" className="flex items-center gap-2 font-semibold tracking-tight">
+          <Link
+            href="/"
+            className="flex items-center gap-2 font-semibold tracking-tight"
+          >
             <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-purple-500 to-cyan-400 text-slate-950">
               <Zap className="h-4 w-4 fill-current" />
             </span>
@@ -201,7 +240,11 @@ export default function ShareableReportPage() {
               onClick={handleCopyLink}
               className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.05] px-3 py-1.5 text-xs font-medium text-white transition hover:bg-white/10"
             >
-              {copied ? <Check className="h-3.5 w-3.5 text-cyan-400" /> : <Copy className="h-3.5 w-3.5" />}
+              {copied ? (
+                <Check className="h-3.5 w-3.5 text-cyan-400" />
+              ) : (
+                <Copy className="h-3.5 w-3.5" />
+              )}
               {copied ? "Copied!" : "Copy Link"}
             </button>
             <button
@@ -229,7 +272,10 @@ export default function ShareableReportPage() {
                 </span>
               </div>
               <p className="mt-1 text-xs text-slate-400 print:text-slate-600">
-                Report ID: <code className="text-slate-200 print:text-slate-800">{report.id}</code>
+                Report ID:{" "}
+                <code className="text-slate-200 print:text-slate-800">
+                  {report.id}
+                </code>
               </p>
             </div>
 
@@ -248,19 +294,25 @@ export default function ShareableReportPage() {
           {/* Executive Summary Metrics */}
           <div className="grid gap-4 sm:grid-cols-3 print:break-inside-avoid">
             <div className="rounded-xl border border-white/[0.07] bg-[#0F172A] p-4 print:border-slate-300 print:bg-slate-50">
-              <p className="text-xs text-slate-400 print:text-slate-600">Total Monthly Spend</p>
+              <p className="text-xs text-slate-400 print:text-slate-600">
+                Total Monthly Spend
+              </p>
               <p className="mt-1 text-2xl font-bold text-white print:text-slate-900">
                 {formatUsd(portfolio.totalCurrentMonthlyCost)}
               </p>
             </div>
             <div className="rounded-xl border border-cyan-400/25 bg-[#0F172A] p-4 print:border-slate-300 print:bg-slate-50">
-              <p className="text-xs text-cyan-300 print:text-slate-600">Optimized Monthly Spend</p>
+              <p className="text-xs text-cyan-300 print:text-slate-600">
+                Optimized Monthly Spend
+              </p>
               <p className="mt-1 text-2xl font-bold text-cyan-300 print:text-purple-700">
                 {formatUsd(portfolio.totalOptimizedMonthlyCost)}
               </p>
             </div>
             <div className="rounded-xl border border-purple-400/30 bg-purple-500/10 p-4 print:border-slate-300 print:bg-slate-50">
-              <p className="text-xs text-purple-200 print:text-slate-600">Annual Savings</p>
+              <p className="text-xs text-purple-200 print:text-slate-600">
+                Annual Savings
+              </p>
               <p className="mt-1 text-2xl font-bold text-white print:text-slate-900">
                 {formatUsd(portfolio.totalAnnualSavings)}
               </p>
@@ -269,6 +321,31 @@ export default function ShareableReportPage() {
               </p>
             </div>
           </div>
+
+          {/* Threshold Callout */}
+          {monthlySavings > 1000 ? (
+            <section className="rounded-xl border border-cyan-400/30 bg-cyan-500/10 p-5 print:break-inside-avoid print:border-slate-300 print:bg-slate-50">
+              <h2 className="text-sm font-semibold text-cyan-200 print:text-slate-900">
+                High-Savings Opportunity: Talk to Meterline
+              </h2>
+              <p className="mt-1 text-xs text-slate-300 print:text-slate-700">
+                Estimated savings exceed $1,000/month ({formatUsd(monthlySavings)}
+                /mo). Committed-use routing can stack an illustrative 20%
+                discount on top ({formatExactUsd(portfolio.totalCommitted20MonthlyCost)}
+                /mo).
+              </p>
+            </section>
+          ) : monthlySavings < 50 ? (
+            <section className="rounded-xl border border-white/[0.08] bg-[#0F172A] p-5 print:break-inside-avoid print:border-slate-300 print:bg-slate-50">
+              <h2 className="text-sm font-semibold text-white print:text-slate-900">
+                Already Relatively Efficient
+              </h2>
+              <p className="mt-1 text-xs text-slate-400 print:text-slate-600">
+                Estimated savings are under $50/month. We don&apos;t manufacture
+                savings — tell me when prices drop for your stack instead.
+              </p>
+            </section>
+          ) : null}
 
           {/* Cost Comparison Chart (Recharts screen view + Print-safe CSS bars) */}
           <section className="space-y-4 print:break-inside-avoid">
@@ -285,7 +362,9 @@ export default function ShareableReportPage() {
             <div className="space-y-3 rounded-xl border border-white/[0.07] bg-[#0F172A] p-4 print:border-slate-300 print:bg-slate-50">
               <div>
                 <div className="mb-1 flex justify-between text-xs">
-                  <span className="text-slate-300 print:text-slate-700">Current Monthly Spend</span>
+                  <span className="text-slate-300 print:text-slate-700">
+                    Current Monthly Spend
+                  </span>
                   <span className="font-semibold text-white print:text-slate-900">
                     {formatExactUsd(portfolio.totalCurrentMonthlyCost)}
                   </span>
@@ -297,7 +376,9 @@ export default function ShareableReportPage() {
 
               <div>
                 <div className="mb-1 flex justify-between text-xs">
-                  <span className="text-slate-300 print:text-slate-700">Optimized Monthly Spend</span>
+                  <span className="text-slate-300 print:text-slate-700">
+                    Optimized Monthly Spend
+                  </span>
                   <span className="font-semibold text-cyan-300 print:text-purple-700">
                     {formatExactUsd(portfolio.totalOptimizedMonthlyCost)}
                   </span>
@@ -319,16 +400,30 @@ export default function ShareableReportPage() {
             </h2>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               {[
-                { label: "Model Downgrade", value: portfolio.leverTotals.downgradeSavings },
-                { label: "Prompt Caching", value: portfolio.leverTotals.cachingSavings },
-                { label: "Batch Processing", value: portfolio.leverTotals.batchSavings },
-                { label: "Intelligent Routing", value: portfolio.leverTotals.routingSavings },
+                {
+                  label: "Model Downgrade",
+                  value: portfolio.leverTotals.downgradeSavings,
+                },
+                {
+                  label: "Prompt Caching",
+                  value: portfolio.leverTotals.cachingSavings,
+                },
+                {
+                  label: "Batch Processing",
+                  value: portfolio.leverTotals.batchSavings,
+                },
+                {
+                  label: "Intelligent Routing",
+                  value: portfolio.leverTotals.routingSavings,
+                },
               ].map((item) => (
                 <div
                   key={item.label}
                   className="rounded-xl border border-white/[0.06] bg-[#0F172A] p-3.5 print:border-slate-300 print:bg-slate-50"
                 >
-                  <p className="text-xs text-slate-400 print:text-slate-600">{item.label}</p>
+                  <p className="text-xs text-slate-400 print:text-slate-600">
+                    {item.label}
+                  </p>
                   <p className="mt-1 text-lg font-bold text-cyan-300 print:text-slate-900">
                     {formatExactUsd(item.value)}
                   </p>
@@ -340,7 +435,8 @@ export default function ShareableReportPage() {
               <strong className="text-white print:text-slate-900">
                 {formatExactUsd(portfolio.totalCommitted20MonthlyCost)}/mo
               </strong>{" "}
-              ({formatExactUsd(portfolio.totalCommitted20AnnualSavings)}/yr saved vs. baseline).
+              ({formatExactUsd(portfolio.totalCommitted20AnnualSavings)}/yr saved
+              vs. baseline).
             </p>
           </section>
 
@@ -356,7 +452,9 @@ export default function ShareableReportPage() {
                     <th className="py-2.5 pr-3 font-medium">Workload</th>
                     <th className="py-2.5 px-3 font-medium">Current Model</th>
                     <th className="py-2.5 px-3 font-medium">Recommended</th>
-                    <th className="py-2.5 pl-3 text-right font-medium">Monthly Savings</th>
+                    <th className="py-2.5 pl-3 text-right font-medium">
+                      Monthly Savings
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/[0.06] print:divide-slate-200">

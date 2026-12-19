@@ -236,7 +236,7 @@ export default function AnalyzePage() {
         const parsed = JSON.parse(raw) as unknown;
         if (Array.isArray(parsed) && parsed.length > 0) {
           const seenIds = new Set<string>();
-          setLines(parsed.map((item, idx) => normalizeWorkloadLine(item, idx, seenIds)));
+          const normalized = parsed.map((item, idx) => normalizeWorkloadLine(item, idx, seenIds)); queueMicrotask(() => setLines(normalized));
         }
       }
     } catch {
@@ -604,8 +604,8 @@ export default function AnalyzePage() {
         </div>
 
         <p className="mt-4 text-[11px] text-slate-500">
-          Current selection: {getModelById(item.modelId)?.name ?? item.modelId} •{" "}
-          {((item.requestsPerMonth * item.avgInputTokens) / 1_000_000).toFixed(2)}M input tokens/mo •{" "}
+          Current selection: {getModelById(item.modelId)?.name ?? item.modelId} â€¢{" "}
+          {((item.requestsPerMonth * item.avgInputTokens) / 1_000_000).toFixed(2)}M input tokens/mo â€¢{" "}
           {((item.requestsPerMonth * item.avgOutputTokens) / 1_000_000).toFixed(2)}M output tokens/mo
         </p>
       </div>
@@ -646,7 +646,7 @@ export default function AnalyzePage() {
         {/* Heading */}
         <div className="max-w-2xl">
           <p className="text-xs font-semibold uppercase tracking-widest text-cyan-400">
-            Step 1 of 3 • Workload Setup
+            Step 1 of 3 â€¢ Workload Setup
           </p>
           <h1 className="mt-2 text-3xl font-bold tracking-tight text-white sm:text-4xl">
             Understand Your LLM Workload
